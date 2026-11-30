@@ -7,6 +7,7 @@
 #include "freertos/task.h"
 #include "driver/spi_slave.h"
 #include "driver/gpio.h"
+#include "esp_attr.h"
 
 #define PIN_MOSI 23
 #define PIN_SCK  18

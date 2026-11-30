@@ -7,6 +7,7 @@
 #include "freertos/task.h"
 #include "driver/i2c_slave.h"
 #include "driver/gpio.h"
+#include "esp_attr.h"
 #include "esp_idf_version.h"
 
 #define SDA_PIN    21
@@ -16,6 +17,14 @@
 
 static volatile int      s_bit = -1;
 static volatile uint32_t s_count = 0;
+static uint8_t           s_rx_buf[4];
+
+// في ESP-IDF أقدم من 6 لازم نبدأ عملية الاستقبال بنفسنا (i2c_slave_receive)
+#if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(6, 0, 0) && !CONFIG_I2C_ENABLE_SLAVE_DRIVER_VERSION_2
+#define I2C_OLD_SLAVE_API 1
+#else
+#define I2C_OLD_SLAVE_API 0
+#endif
 
 static bool IRAM_ATTR on_i2c_receive(i2c_slave_dev_handle_t slave,
                                      const i2c_slave_rx_done_event_data_t *evt,
@@ -51,9 +60,9 @@ void app_main(void)
     i2c_slave_dev_handle_t slave;
     ESP_ERROR_CHECK(i2c_new_slave_device(&cfg, &slave));
 
-    i2c_slave_event_callbacks_t cbs = { 0 };
     // أسماء الـ callback اتغيرت في ESP-IDF 6، والـ #if دي تخلي الكود يبني على النسختين
-#if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(6, 0, 0) && !CONFIG_I2C_ENABLE_SLAVE_DRIVER_VERSION_2
+    i2c_slave_event_callbacks_t cbs = { 0 };
+#if I2C_OLD_SLAVE_API
     cbs.on_recv_done = on_i2c_receive;
 #else
     cbs.on_receive = on_i2c_receive;
@@ -63,6 +72,10 @@ void app_main(void)
     printf("I2C receiver ready: slave 0x%02X, SDA GPIO%d, SCL GPIO%d\n",
            SLAVE_ADDR, SDA_PIN, SCL_PIN);
 
+#if I2C_OLD_SLAVE_API
+    i2c_slave_receive(slave, s_rx_buf, sizeof(s_rx_buf));
+#endif
+
     uint32_t shown = 0;
     while (1) {
         if (s_count != shown) {
@@ -70,6 +83,9 @@ void app_main(void)
             int bit = s_bit;
             gpio_set_level(LED_GPIO, bit);
             printf("received over I2C: %d -> LED %s\n", bit, bit ? "ON" : "OFF");
+#if I2C_OLD_SLAVE_API
+            i2c_slave_receive(slave, s_rx_buf, sizeof(s_rx_buf));
+#endif
         }
         vTaskDelay(pdMS_TO_TICKS(50));
     }
